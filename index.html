@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BASA Dealer Full Pro</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: barra de módulos lateral (arriba en móvil) + área de trabajo */
+:root{--bg:#f3f5f8;--card:#fff;--fg:#142033;--mut:#5a687d;--line:#d9dfe8;--ac:#1d4ed8;--on:#fff;--ok:#146c43;--bad:#b42318;--f:'Inter',system-ui,sans-serif;--h:'Space Grotesk',var(--f)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e141e;--card:#171f2d;--fg:#e7ecf5;--mut:#9daac0;--line:#2c384b;--ac:#7ea6ff;--on:#0b1220;--ok:#5fd39b;--bad:#ff8d83;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e141e;--card:#171f2d;--fg:#e7ecf5;--mut:#9daac0;--line:#2c384b;--ac:#7ea6ff;--on:#0b1220;--ok:#5fd39b;--bad:#ff8d83;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--f)}
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1300px;margin:auto}
+h1,h2,h3{font-family:var(--h);margin:0}h1{font-size:23px}h2{font-size:16px}
+.brand{font:700 19px/1.2 var(--h);margin-bottom:16px}.brand small{display:block;font:12px var(--f);color:var(--mut)}
+nav{display:flex;flex-direction:column;gap:3px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:7px 12px;cursor:pointer}
+button.p,nav button[aria-current=page]{background:var(--ac);border-color:var(--ac);color:var(--on)}
+nav button{text-align:left;border-color:transparent;background:none}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+main{min-width:0;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.sp{justify-content:space-between;align-items:center}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.kpi b{display:block;font:700 21px var(--h)}.kpi span{color:var(--mut)}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut);flex:1 1 140px;min-width:0}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px;width:100%;min-width:0}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:12px;color:var(--mut)}.n{text-align:right}
+tfoot td,tr.t td{font-weight:700}.ok{color:var(--ok)}.bad{color:var(--bad)}.mut{color:var(--mut)}
+#msg{position:fixed;left:0;right:0;bottom:0;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:var(--fg);color:var(--bg);text-align:center}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}nav{flex-direction:row;overflow-x:auto}nav button{white-space:nowrap}}
+</style>
+<div class="app"><aside><div class="brand">BASA<small>Dealer Full Pro</small></div><nav id="nav"></nav></aside><main id="main"></main></div>
+<div id="msg" role="status" hidden></div>
+<script id="core">
+// Núcleo: montos en centavos
+const C=v=>Math.round((Number(v)||0)*100);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const blank=()=>({v:1,demo:false,co:{name:'Mi empresa',rnc:''},seq:{B01:1,B02:1,E31:1,E32:1,B04:1,E34:1},wh:['Principal','Sucursal'],contacts:[],products:[],docs:[],quotes:[],moves:[],liqs:[],n:1});
+function totals(lines){let base=0,tax=0;for(const l of lines){const b=l.amt??Math.round(l.qty*l.price);base+=b;tax+=l.taxAmt??Math.round(b*l.tax/100)}return{base,tax,total:base+tax}}
+const paid=d=>d.pays.reduce((s,p)=>s+p.amt,0);
+const bal=d=>d.void?0:totals(d.lines).total-paid(d)-(d.cr||0);
+const stock=(p,w)=>w===undefined?p.stock.reduce((a,b)=>a+b,0):p.stock[w]||0;
+function need(c,m){if(!c)throw new Error(m)}
+const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s);
+function addProduct(S,o){need(o.name,'Escribe el nombre.');if(o.qty>0&&!o.service)openChk(S,o.date);need(o.price>=0&&o.cost>=0&&o.qty>=0,'Los valores no pueden ser negativos.');
+ const p={id:S.n++,name:o.name,sku:o.sku||'',service:!!o.service,price:o.price,cost:o.cost,tax:o.tax,stock:S.wh.map(()=>0)};
+ if(!p.service&&o.qty){p.stock[o.wh]=o.qty;S.moves.push({date:o.date,memo:'Inventario inicial: '+p.name,amt:Math.round(o.qty*o.cost)})}S.products.push(p);return p}
+function checkLines(l){need(l.length,'Agrega al menos una línea.');for(const x of l)need(x.qty>0&&x.price>=0,'Revisa cantidad y precio.')}
+function sell(S,o){checkLines(o.lines);need(isDate(o.date),'Fecha inválida.');openChk(S,o.date);const c=S.contacts.find(c=>c.id===o.contact);need(c,'Selecciona un cliente.');
+ need(!/^(B01|E31)$/.test(o.type)||c.rnc,'Este comprobante requiere RNC o cédula del cliente.');
+ const want={};for(const l of o.lines){const p=S.products.find(p=>p.id===l.pid);need(p,'Producto no encontrado.');if(!p.service){want[p.id]=(want[p.id]||0)+l.qty;need(want[p.id]<=stock(p,o.wh),'Existencia insuficiente de '+p.name+' en '+S.wh[o.wh]+'.')}}
+ const lines=o.lines.map(l=>{const p=S.products.find(p=>p.id===l.pid);return{...l,name:p.name,cost:p.service?0:p.cost,service:p.service}});
+ for(const l of lines)if(!l.service)S.products.find(p=>p.id===l.pid).stock[o.wh]-=l.qty;
+ const ncf=o.type+String(S.seq[o.type]++).padStart(o.type[0]==='E'?10:8,'0');
+ const d={id:S.n++,kind:'sale',ncf,type:o.type,date:o.date,contact:c.id,wh:o.wh,lines,pays:[],void:null};
+ if(o.cash)d.pays.push({date:o.date,amt:totals(lines).total,acct:o.cash});S.docs.push(d);return d}
+function buy(S,o){checkLines(o.lines);need(isDate(o.date),'Fecha inválida.');openChk(S,o.date);need(S.contacts.some(c=>c.id===o.contact),'Selecciona un suplidor.');
+ const lines=o.lines.map(l=>{if(o.expense){need(l.name,'Describe el gasto.');return{...l}}const p=S.products.find(p=>p.id===l.pid);need(p&&!p.service,'Selecciona un producto inventariable.');return{...l,name:p.name}});
+ if(!o.expense)for(const l of lines){const p=S.products.find(p=>p.id===l.pid),q=stock(p);p.cost=Math.round((q*p.cost+l.qty*l.price)/(q+l.qty));p.stock[o.wh]+=l.qty}
+ const d={id:S.n++,kind:o.expense?'expense':'purchase',ncf:o.ncf||'',date:o.date,contact:o.contact,wh:o.wh,lines,pays:[],void:null};
+ if(o.cash)d.pays.push({date:o.date,amt:totals(lines).total,acct:o.cash});S.docs.push(d);return d}
+function pay(S,id,amt,acct,date){const d=S.docs.find(d=>d.id===id);need(d&&!d.void,'Documento no disponible.');need(amt>0&&amt<=bal(d),'El monto debe ser mayor que cero y no pasar del balance.');need(isDate(date)&&date>=d.date,'La fecha no puede ser anterior al documento.');openChk(S,date);need(d.kind!=='credit','Las notas de crédito no se pagan.');d.pays.push({date,amt,acct})}
+function voidSale(S,id,date){const d=S.docs.find(d=>d.id===id);need(d&&d.kind==='sale'&&!d.void,'No se puede anular.');openChk(S,date);need(!d.cr,'Tiene notas de crédito.');need(!d.pays.length,'Tiene cobros registrados. Requiere nota de crédito, aún no incluida.');
+ d.void=date<d.date?d.date:date;for(const l of d.lines)if(!l.service){const p=S.products.find(p=>p.id===l.pid),q=stock(p);p.cost=Math.round((q*p.cost+l.qty*l.cost)/(q+l.qty));p.stock[d.wh]+=l.qty}}
+function transfer(S,pid,a,b,q){const p=S.products.find(p=>p.id===pid);need(p&&!p.service,'Selecciona un producto.');need(a!==b,'Elige almacenes distintos.');need(q>0&&q<=stock(p,a),'Cantidad no disponible en el origen.');p.stock[a]-=q;p.stock[b]+=q}
+const ACC={'1101':'Caja','1102':'Banco','1201':'Cuentas por cobrar','1301':'Inventario','1401':'ITBIS adelantado','2101':'Cuentas por pagar','2201':'ITBIS facturado por pagar','3101':'Capital','4101':'Ventas','5101':'Costo de ventas','6101':'Gastos operativos'};
+function openChk(S,date){need(!S.lockTo||date>S.lockTo,'El período está cerrado hasta '+S.lockTo+'.')}
+function setLock(S,d){need(isDate(d)&&d<=today(),'La fecha no puede ser futura.');need(!S.lockTo||d>=S.lockTo,'No se puede reabrir un período cerrado.');S.lockTo=d}
+function addAccount(S,code,name){need(/^[1-6]\d{3,5}$/.test(code),'El código debe tener de 4 a 6 dígitos y empezar con un número del 1 al 6.');need(name&&name.length<=60,'Escribe el nombre.');S.acc=S.acc||{};need(!ACC[code]&&!S.acc[code],'Ese código ya existe.');S.acc[code]=name}
+function manualEntry(S,o){need(isDate(o.date),'Fecha inválida.');openChk(S,o.date);need(o.memo,'Escribe el concepto.');need(o.ls.length>=2,'Un asiento necesita al menos dos líneas.');
+ const AC={...ACC,...(S.acc||{})};let d=0,c=0;for(const[a,x,y]of o.ls){need(AC[a],'Cuenta inexistente.');need(!['1201','2101','1301'].includes(a),'Cuentas por cobrar, por pagar e inventario solo se mueven con documentos.');need(Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&(x>0)!==(y>0),'Línea inválida.');d+=x;c+=y}
+ need(d===c,'El asiento no cuadra: débitos y créditos deben ser iguales.');S.je=S.je||[];const e={id:S.n++,date:o.date,memo:o.memo,ls:o.ls};S.je.push(e);return e}
+function creditNote(S,o){const d=S.docs.find(x=>x.id===o.inv);need(d&&d.kind==='sale'&&!d.void,'Factura no disponible.');need(isDate(o.date)&&o.date>=d.date,'Fecha inválida.');openChk(S,o.date);
+ need(o.lines.length,'Indica qué se devuelve.');need(new Set(o.lines.map(x=>x.i)).size===o.lines.length,'Línea repetida.');
+ const dn=d.lines.map(()=>0);for(const c of S.docs)if(c.kind==='credit'&&c.ref===d.id)c.lines.forEach(l=>dn[l.i]+=l.qty);
+ const lines=o.lines.map(x=>{const l=d.lines[x.i];need(l&&x.qty>0&&x.qty+dn[x.i]<=l.qty+1e-9,'Cantidad inválida para '+(l?l.name:'la línea')+'.');return{...l,qty:x.qty,i:x.i}});
+ const t=totals(lines);need(t.total<=bal(d),'La nota supera el balance de la factura. Si ya la cobraste, la devolución del dinero no está incluida.');
+ const type=d.type[0]==='E'?'E34':'B04';S.seq[type]=S.seq[type]||1;
+ if(o.restock)for(const l of lines)if(!l.service){const p=S.products.find(p=>p.id===l.pid),q=stock(p);p.cost=Math.round((q*p.cost+l.qty*l.cost)/(q+l.qty));p.stock[d.wh]+=l.qty}
+ const ncf=type+String(S.seq[type]++).padStart(type[0]==='E'?10:8,'0');
+ const c={id:S.n++,kind:'credit',ncf,type,ref:d.id,refNcf:d.ncf,date:o.date,contact:d.contact,wh:d.wh,lines,restock:!!o.restock,pays:[],void:null};
+ d.cr=(d.cr||0)+t.total;S.docs.push(c);return c}
+function journal(S){const J=[];const add=(date,memo,ls)=>{ls=ls.filter(l=>l[1]||l[2]);if(ls.length)J.push({date,memo,ls})};
+ for(const m of S.moves)add(m.date,m.memo,[['1301',m.amt,0],['3101',0,m.amt]]);
+ for(const d of S.docs){const t=totals(d.lines);let ls;
+  if(d.kind==='sale'){const k=d.lines.reduce((s,l)=>s+Math.round(l.qty*l.cost),0);ls=[['1201',t.total,0],['4101',0,t.base],['2201',0,t.tax],['5101',k,0],['1301',0,k]];add(d.date,'Venta '+d.ncf,ls);if(d.void)add(d.void,'Anulación '+d.ncf,ls.map(([a,x,y])=>[a,y,x]))}
+  else if(d.kind==='credit'){const k=d.restock?d.lines.reduce((s,l)=>s+(l.service?0:Math.round(l.qty*l.cost)),0):0;add(d.date,'Nota de crédito '+d.ncf,[['4101',t.base,0],['2201',t.tax,0],['1201',0,t.total],['1301',k,0],['5101',0,k]])}
+  else add(d.date,(d.kind==='expense'?'Gasto ':'Compra ')+d.ncf,[[d.kind==='expense'?'6101':'1301',t.base,0],['1401',t.tax,0],['2101',0,t.total]]);
+  for(const p of d.pays)add(p.date,(d.kind==='sale'?'Cobro ':'Pago ')+d.ncf,d.kind==='sale'?[[p.acct,p.amt,0],['1201',0,p.amt]]:[['2101',p.amt,0],[p.acct,0,p.amt]])}
+ for(const e of S.je||[])add(e.date,e.memo,e.ls);
+ return J.sort((a,b)=>a.date.localeCompare(b.date))}
+function ledger(J,from,to){const m={};for(const e of J)if((!from||e.date>=from)&&(!to||e.date<=to))for(const[a,d,c]of e.ls){m[a]=m[a]||{d:0,c:0};m[a].d+=d;m[a].c+=c}return m}
+const net=(L,a)=>L[a]?L[a].d-L[a].c:0;
+// Liquidación de importaciones
+function split(total,w){const W=w.reduce((a,b)=>a+b,0);need(W>0,'No hay base para prorratear.');const ex=w.map(x=>total*x/W),r=ex.map(Math.floor);let f=total-r.reduce((a,b)=>a+b,0);ex.map((x,i)=>[x-r[i],i]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,f).forEach(([,i])=>r[i]++);return r}
+function liquidate(q){need(q.rate>0,'Indica la tasa de cambio.');need(q.items.length,'Agrega artículos.');need(q.freight>=0&&q.insurance>=0&&q.local>=0,'Los gastos no pueden ser negativos.');
+ for(const i of q.items)need(i.qty>0&&i.fob>0&&[i.duty,i.isc,i.itbis].every(x=>x>=0),'Revisa cantidad, FOB y tasas.');
+ const fob=q.items.map(i=>Math.round(i.qty*i.fob)),ext=split(q.freight+q.insurance,fob),cif=fob.map((f,k)=>Math.round((f+ext[k])*q.rate)),loc=split(q.local,cif);
+ return q.items.map((i,k)=>{const duty=Math.round(cif[k]*i.duty/100),isc=Math.round((cif[k]+duty)*i.isc/100),itbis=Math.round((cif[k]+duty+isc)*i.itbis/100),cost=cif[k]+duty+isc+loc[k];return{...i,fobT:fob[k],cif:cif[k],dutyAmt:duty,iscAmt:isc,itbisAmt:itbis,local:loc[k],cost,unit:Math.round(cost/i.qty)}})}
+function addLiq(S,q){need(isDate(q.date),'Fecha inválida.');need(S.contacts.some(c=>c.id===q.contact),'Selecciona un suplidor.');liquidate(q);S.liqs=S.liqs||[];const y=q.date.slice(0,4),n=S.liqs.filter(l=>l.date.slice(0,4)===y).length+1;
+ const l={...q,id:S.n++,exp:'EXP-'+y+'-'+String(n).padStart(4,'0'),doc:null};S.liqs.push(l);return l}
+function receiveLiq(S,id,date,wh){const q=(S.liqs||[]).find(l=>l.id===id);need(q&&!q.doc,'Expediente no disponible o ya recibido.');need(isDate(date)&&date>=q.date,'Fecha de recepción inválida.');openChk(S,date);
+ const R=liquidate(q);const ps=R.map(r=>{const p=S.products.find(p=>p.id===r.pid&&!p.service);need(p,'Cada artículo debe estar ligado a un producto.');return p});
+ R.forEach((r,k)=>{const p=ps[k],h=stock(p);p.cost=Math.round((h*p.cost+r.cost)/(h+r.qty));p.stock[wh]+=r.qty});
+ const d={id:S.n++,kind:'purchase',ncf:q.exp,date,contact:q.contact,wh,lines:R.map((r,k)=>({pid:r.pid,name:ps[k].name,qty:r.qty,price:r.unit,tax:r.itbis,amt:r.cost,taxAmt:r.itbisAmt})),pays:[],void:null};S.docs.push(d);q.doc=d.id;return d}
+function demo(){const S=blank();S.demo=true;S.co={name:'Dealer de Ejemplo SRL',rnc:'000-00000-0'};const t=today(),m=t.slice(0,8)+'01';
+ S.contacts=[{id:S.n++,name:'Cliente Ejemplo SRL',rnc:'000-00000-1',kind:'Cliente',phone:''},{id:S.n++,name:'Consumidor final',rnc:'',kind:'Cliente',phone:''},{id:S.n++,name:'Suplidor Ejemplo',rnc:'000-00000-2',kind:'Suplidor',phone:''}];
+ const a=addProduct(S,{name:'Batería 12V',sku:'BAT-12',price:C(6500),cost:C(4200),tax:18,qty:20,wh:0,date:m});
+ addProduct(S,{name:'Neumático 205/55 R16',sku:'NEU-16',price:C(5200),cost:C(3500),tax:18,qty:32,wh:0,date:m});
+ const s=addProduct(S,{name:'Mano de obra (hora)',sku:'SRV-01',service:true,price:C(900),cost:0,tax:18,qty:0,wh:0,date:m});
+ sell(S,{type:'B01',date:t,contact:S.contacts[0].id,wh:0,lines:[{pid:a.id,qty:4,price:a.price,tax:18},{pid:s.id,qty:2,price:s.price,tax:18}],cash:''});
+ sell(S,{type:'B02',date:t,contact:S.contacts[1].id,wh:0,lines:[{pid:a.id,qty:1,price:a.price,tax:18}],cash:'1101'});
+ buy(S,{expense:true,date:t,ncf:'',contact:S.contacts[2].id,wh:0,lines:[{name:'Electricidad',qty:1,price:C(3000),tax:0}],cash:'1102'});return S}
+</script>
+<script>
+let S=blank(),rev=0,me=null,companies=[],cid=0,busy=false,items=[];
+async function api(m,u,b){let r;try{r=await fetch(u,{method:m,headers:{'X-BASA':'1','Content-Type':'application/json'},body:b?JSON.stringify(b):undefined})}catch(e){throw new Error('Sin conexión con la laptop.')}const j=await r.json();if(!r.ok){const e=new Error(j.error);e.status=r.status;throw e}return j}
+async function load(){const r=await api('GET','/api/datos?c='+cid);S=r.state;S.seq={B04:1,E34:1,...S.seq};rev=r.rev}
+const $=id=>document.getElementById(id),val=id=>$(id).value.trim(),num=id=>Number($(id).value);
+const E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const M=c=>(c<0?'-':'')+'RD$ '+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const cn=id=>(S.contacts.find(c=>c.id===id)||{}).name||'';
+const table=(h,rows,empty='Sin registros todavía.',foot)=>rows.length?`<div class="tw"><table><thead><tr>${h.map(x=>`<th class="${x[0]==='>'?'n':''}">${E(x.replace('>',''))}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${h[i][0]==='>'?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>${foot?`<tfoot><tr>${foot.map((c,i)=>`<td class="${h[i][0]==='>'?'n':''}">${c}</td>`).join('')}</tr></tfoot>`:''}</table></div>`:`<p class="mut">${empty}</p>`;
+const opts=(a,sel)=>a.map(([v,t])=>`<option value="${E(v)}" ${String(v)===String(sel)?'selected':''}>${E(t)}</option>`).join('');
+const F=(id,l,type='text',v='')=>`<label>${l}<input id="${id}" type="${type}" value="${E(v)}" ${type==='number'?'min="0" step="any"':''}></label>`;
+const Sel=(id,l,a,s)=>`<label>${l}<select id="${id}">${opts(a,s)}</select></label>`;
+const card=(t,b)=>`<section class="card">${t?`<h2>${t}</h2>`:''}${b}</section>`;
+const B=(a,t,id='',cls='')=>`<button class="${cls}" data-a="${a}" data-id="${id}">${t}</button>`;
+const whs=()=>S.wh.map((w,i)=>[i,w]),cts=k=>S.contacts.filter(c=>c.kind===k).map(c=>[c.id,c.name]);
+const CASH=[['','A crédito'],['1101','Contado: caja'],['1102','Contado: banco']];
+let mj=[],view='Panel',draft=[],sub=null,period={from:today().slice(0,8)+'01',to:today()},confirmKey='';
+const V={};
+V.Panel=()=>{const J=journal(S),L=ledger(J,period.from,period.to),A=ledger(J),inc=-net(L,'4101'),res=inc-net(L,'5101')-net(L,'6101');
+ const k=[['Ventas del mes sin ITBIS',inc],['Resultado del mes',res],['Por cobrar',net(A,'1201')],['Por pagar',-net(A,'2101')],['Caja y banco',net(A,'1101')+net(A,'1102')],['Inventario',net(A,'1301')]];
+ const low=S.products.filter(p=>!p.service&&stock(p)<=5);
+ return card('',`<div class="kpi">${k.map(([t,v])=>`<div><span>${t}</span><b class="${v<0?'bad':''}">${M(v)}</b></div>`).join('')}</div>`)+card('Facturas pendientes de cobro',docTable(S.docs.filter(d=>d.kind==='sale'&&bal(d)>0)))+card('Existencia baja (5 o menos)',table(['Producto','>Unidades'],low.map(p=>[E(p.name),stock(p)]),'No hay productos con existencia baja.'))};
+function docTable(ds){return table(['Fecha','NCF','Tercero','>Total','>Balance','Estado',''],ds.slice().reverse().map(d=>[E(d.date),E(d.ncf||'—'),E(cn(d.contact)),M(totals(d.lines).total),M(bal(d)),d.void?'<span class="bad">Anulada</span>':bal(d)?'Pendiente':'<span class="ok">Saldada</span>',B('open','Ver',d.id)]))}
+function lineForm(mode){const exp=mode==='expense',ps=S.products.filter(p=>mode!=='purchase'||!p.service).map(p=>[p.id,p.name]);
+ return `<div class="row">${exp?F('lname','Concepto'):Sel('lpid','Producto o servicio',[['','Selecciona…'],...ps])}${F('lqty','Cantidad','number',1)}${F('lprice',mode==='sale'||mode==='quote'?'Precio sin ITBIS':'Costo sin ITBIS','number')}${Sel('ltax','ITBIS',[[18,'18%'],[16,'16%'],[0,'Exento / 0%']],18)}${B('line','Agregar línea',mode)}</div>`+table(['Detalle','>Cant.','>Precio','>ITBIS %','>Importe',''],draft.map((l,i)=>[E(l.name),l.qty,M(l.price),l.tax,M(Math.round(l.qty*l.price)),B('rm','Quitar',i)]),'Agrega las líneas del documento.')+(t=>`<p><b>Subtotal ${M(t.base)} · ITBIS ${M(t.tax)} · Total ${M(t.total)}</b></p>`)(totals(draft))}
+const keep=h=>`<div class="row">${h}</div>`;
+V.Ventas=()=>card('Nueva factura o cotización',keep(Sel('contact','Cliente',cts('Cliente'))+Sel('type','Comprobante',[['B02','B02 Consumo'],['B01','B01 Crédito fiscal'],['E32','E32 Consumo (numeración)'],['E31','E31 Crédito fiscal (numeración)']])+F('date','Fecha','date',today())+Sel('wh','Almacén',whs())+Sel('cash','Condición',CASH))+lineForm('sale')+keep(B('sell','Emitir factura','','p')+B('quote','Guardar como cotización')))+card('Facturas',docTable(S.docs.filter(d=>d.kind==='sale')))+card('Notas de crédito',table(['Fecha','NCF','Factura','Cliente','>Total',''],S.docs.filter(d=>d.kind==='credit').reverse().map(d=>[E(d.date),E(d.ncf),E(d.refNcf),E(cn(d.contact)),M(totals(d.lines).total),B('open','Ver',d.id)]),'Las notas de crédito se emiten desde el detalle de cada factura.'))+card('Cotizaciones',table(['Fecha','Cliente','>Total',''],S.quotes.map(q=>[E(q.date),E(cn(q.contact)),M(totals(q.lines).total),B('conv','Pasar a factura',q.id)])));
+const buyView=(exp)=>card(exp?'Registrar gasto':'Registrar compra de mercancía',keep(Sel('contact','Suplidor',cts('Suplidor'))+F('ncf','NCF del suplidor')+F('date','Fecha','date',today())+(exp?'':Sel('wh','Almacén',whs()))+Sel('cash','Condición',CASH))+lineForm(exp?'expense':'purchase')+B('buy',exp?'Guardar gasto':'Guardar compra',exp?1:'','p'))+card(exp?'Gastos':'Compras',docTable(S.docs.filter(d=>d.kind===(exp?'expense':'purchase'))));
+V.Compras=()=>buyView(false);V.Gastos=()=>buyView(true);
+const usd=c=>'US$ '+(c/100).toLocaleString('en-US',{minimumFractionDigits:2});
+const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
+const liqCols=['Artículo','>Cant.','>CIF','>Arancel','>Selectivo','>ITBIS','>Gastos','>Costo total','>Costo unit.'];
+const liqRows=R=>R.map(r=>[E(r.desc),r.qty,M(r.cif),M(r.dutyAmt),M(r.iscAmt),M(r.itbisAmt),M(r.local),M(r.cost),M(r.unit)]);
+const liqFoot=R=>['Total','',...['cif','dutyAmt','iscAmt','itbisAmt','local','cost'].map(k=>M(sum(R,k))),''];
+V.Importaciones=()=>card('Nuevo expediente',keep(Sel('contact','Suplidor',cts('Suplidor'))+F('ref','Referencia de declaración')+F('date','Fecha','date',today())+F('rate','Tasa RD$ por US$','number')+F('freight','Flete US$','number',0)+F('insurance','Seguro US$','number',0)+F('gastos','Gastos sin ITBIS acreditable RD$','number',0)))+card('Artículos',keep(Sel('lpid','Producto del inventario',[['','Selecciona…'],...S.products.filter(p=>!p.service).map(p=>[p.id,p.name])])+F('lqty','Cantidad','number',1)+F('lfob','FOB unitario US$','number')+F('lduty','Arancel %','number')+F('lisc','Selectivo %','number',0)+F('litbis','ITBIS %','number',18)+B('item','Agregar artículo'))+table(['Artículo','>Cant.','>FOB unit.','>Arancel %','>Selectivo %','>ITBIS %',''],items.map((i,k)=>[E(i.desc),i.qty,usd(i.fob),i.duty,i.isc,i.itbis,B('rmi','Quitar',k)]),'Agrega los artículos del embarque.')+B('liq','Calcular y guardar expediente','','p')+'<p class="mut">Las tasas las introduces tú. Compara el resultado con la liquidación oficial de Aduanas. No calcula cargos específicos como CO2.</p>')+(S.liqs||[]).slice().reverse().map(q=>{const R=liquidate(q);return card(E(q.exp)+' · '+E(cn(q.contact)),`<p>${E(q.date)} · Ref. ${E(q.ref||'—')} · Tasa ${E(q.rate)} · ${q.doc?'<b class="ok">Recibido en inventario</b>':'Pendiente de recibir'}</p>`+table(liqCols,liqRows(R),'',liqFoot(R))+keep((q.doc?'':Sel('wh'+q.id,'Almacén',whs())+F('rd'+q.id,'Fecha de recepción','date',today())+B('recv',confirmKey==='r'+q.id?'Confirmar recepción':'Recibir en inventario',q.id,'p'))+B('xcsv','Descargar para Excel (CSV)',q.id)+B('xdoc','Descargar para Word',q.id)))}).join('');
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+V.Inventario=()=>card('Existencias',table(['Código','Producto',...S.wh.map(w=>'>'+w),'>Costo prom.','>Precio'],S.products.map(p=>[E(p.sku),E(p.name),...S.wh.map((w,i)=>p.service?'—':stock(p,i)),M(p.cost),M(p.price)])))+card('Nuevo producto o servicio',keep(F('name','Nombre')+F('sku','Código')+Sel('svc','Tipo',[['','Producto'],['1','Servicio']])+F('price','Precio sin ITBIS','number')+F('cost','Costo','number')+Sel('tax','ITBIS',[[18,'18%'],[16,'16%'],[0,'Exento / 0%']],18)+F('qty','Existencia inicial','number',0)+Sel('wh','Almacén',whs())+B('prod','Guardar producto','','p')))+card('Transferir entre almacenes',keep(Sel('tpid','Producto',S.products.filter(p=>!p.service).map(p=>[p.id,p.name]))+Sel('ta','Desde',whs(),0)+Sel('tb','Hacia',whs(),1)+F('tq','Cantidad','number',1)+B('move','Transferir')));
+V.Contactos=()=>card('Nuevo contacto',keep(F('name','Nombre o razón social')+F('rnc','RNC o cédula')+F('phone','Teléfono','tel')+Sel('kind','Tipo',[['Cliente','Cliente'],['Suplidor','Suplidor']])+B('contact','Guardar contacto','','p')))+card('Directorio',table(['Nombre','RNC / cédula','Teléfono','Tipo'],S.contacts.map(c=>[E(c.name),E(c.rnc),E(c.phone),E(c.kind)])));
+const periodForm=()=>keep(F('from','Desde','date',period.from)+F('to','Hasta','date',period.to)+B('period','Aplicar'));
+const sumP=(L,p)=>Object.keys(L).filter(a=>a[0]===p).reduce((s,a)=>s+net(L,a),0);
+V.Contabilidad=()=>{const J=journal(S),L=ledger(J,period.from,period.to),A=ledger(J,'',period.to),AC={...ACC,...(S.acc||{})};let D=0,H=0;
+ const bz=Object.keys(A).sort().map(a=>{const n=net(A,a);D+=Math.max(n,0);H+=Math.max(-n,0);return[a,E(AC[a]||'?'),n>0?M(n):'',n<0?M(-n):'']});
+ const inc=-sumP(L,'4'),cost=sumP(L,'5'),g=sumP(L,'6'),assets=sumP(A,'1'),liab=-sumP(A,'2'),eq=-sumP(A,'3'),acc=-sumP(A,'4')-sumP(A,'5')-sumP(A,'6');
+ const st=r=>table(['Concepto','>Monto'],r.map(([a,b])=>[a,M(b)])),tj=mj.reduce((t,l)=>[t[0]+l[1],t[1]+l[2]],[0,0]);
+ return card('Período',periodForm())+card('Estado de resultados del período',st([['Ventas netas',inc],['Costo de ventas',cost],['Utilidad bruta',inc-cost],['Gastos operativos',g],['Resultado',inc-cost-g]]))
+ +card('Balance general al '+E(period.to),st([['Activos',assets],['Pasivos',liab],['Capital',eq],['Resultados acumulados',acc],['Pasivos + capital + resultados',liab+eq+acc],['Diferencia contra activos (debe ser 0)',assets-(liab+eq+acc)]]))
+ +card('Balanza de comprobación al '+E(period.to),table(['Cuenta','Nombre','>Débito','>Crédito'],bz,'Sin movimientos.',['','Total',M(D),M(H)]))
+ +card('Libro diario del período',table(['Fecha','Asiento','Cuenta','>Débito','>Crédito'],J.filter(e=>e.date>=period.from&&e.date<=period.to).flatMap(e=>e.ls.map(([a,d,c])=>[E(e.date),E(e.memo),E(a+' '+(AC[a]||'')),d?M(d):'',c?M(c):'']))))
+ +card('Asiento manual',keep(F('jd','Fecha','date',today())+F('jm','Concepto')+Sel('ja','Cuenta',[['','Selecciona…'],...Object.entries(AC).sort().map(([k,v])=>[k,k+' '+v])])+F('jdb','Débito','number')+F('jcr','Crédito','number')+B('jline','Agregar línea'))+table(['Cuenta','>Débito','>Crédito',''],mj.map((l,i)=>[E(l[0]+' '+(AC[l[0]]||'')),l[1]?M(l[1]):'',l[2]?M(l[2]):'',B('jrm','Quitar',i)]),'Agrega al menos dos líneas con el mismo total en débito y crédito.',['Total',M(tj[0]),M(tj[1]),''])+B('jpost','Registrar asiento','','p')+'<p class="mut">Cuentas por cobrar, por pagar e inventario solo cambian con documentos.</p>')
+ +card('Nueva cuenta',keep(F('acode','Código (4 a 6 dígitos; 1 activo, 2 pasivo, 3 capital, 4 ingreso, 5 costo, 6 gasto)')+F('aname','Nombre')+B('acc','Crear cuenta')))};
+function aging(f){const g={};const t0=Date.parse(today());for(const d of S.docs)if(f(d)&&bal(d)>0){const k=d.contact,x=g[k]=g[k]||[0,0,0,0],n=Math.floor((t0-Date.parse(d.date))/864e5);x[n<=30?0:n<=60?1:n<=90?2:3]+=bal(d)}
+ const rows=Object.entries(g).map(([k,x])=>[E(cn(+k)),...x.map(M),M(x.reduce((a,b)=>a+b,0))]),T=[0,1,2,3].map(i=>Object.values(g).reduce((s,x)=>s+x[i],0));
+ return table(['Nombre','>0 a 30 días','>31 a 60','>61 a 90','>Más de 90','>Total'],rows,'No hay saldos pendientes.',['Total',...T.map(M),M(T.reduce((a,b)=>a+b,0))])}
+function itbis(){const inP=d=>d>=period.from&&d<=period.to,L=ledger(journal(S),period.from,period.to);return{f:-net(L,'2201'),a:net(L,'1401'),sales:S.docs.filter(d=>(d.kind==='sale'||d.kind==='credit')&&inP(d.date)),buys:S.docs.filter(d=>d.kind!=='sale'&&inP(d.date))}}
+function csv(ds){const q=x=>{x=String(x);if(/^[=+\-@\t\r]/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};return[['Fecha','NCF','RNC','Nombre','Base','ITBIS','Total','Estado'],...ds.map(d=>{const t=totals(d.lines),g=d.kind==='credit'?-1:1;return[d.date,d.ncf,(S.contacts.find(c=>c.id===d.contact)||{}).rnc||'',cn(d.contact),g*t.base/100,g*t.tax/100,g*t.total/100,d.void?'Anulada':'Vigente']})].map(r=>r.map(q).join(',')).join('\n')}
+V.Reportes=()=>{const r=itbis(),rows=ds=>table(['Fecha','NCF','Nombre','>Base','>ITBIS','Estado'],ds.map(d=>{const t=totals(d.lines),g=d.kind==='credit'?-1:1;return[E(d.date),E(d.ncf),E(cn(d.contact)),M(g*t.base),M(g*t.tax),d.void?'Anulada':'Vigente']}));
+ return card('Período',periodForm())+card('Resumen de ITBIS (borrador de control)',`<p>Facturado, neto de anulaciones: <b>${M(r.f)}</b><br>Adelantado en compras y gastos: <b>${M(r.a)}</b><br>Diferencia: <b>${M(r.f-r.a)}</b></p><p class="mut">Valídalo con tu contador. No es el formato oficial 606 o 607 de la DGII.</p>`)+card('Ventas',rows(r.sales)+B('csv','Copiar CSV de ventas','sales'))+card('Compras y gastos',rows(r.buys)+B('csv','Copiar CSV de compras','buys'))+card('Antigüedad de cuentas por cobrar (desde la fecha de factura)',aging(d=>d.kind==='sale'))+card('Antigüedad de cuentas por pagar (desde la fecha del documento)',aging(d=>d.kind==='purchase'||d.kind==='expense'))+card('CSV copiado',`<textarea id="out" rows="5" readonly aria-label="CSV"></textarea>`)};
+V.Ajustes=()=>card('Empresa y numeración',keep(F('co','Nombre',"text",S.co.name)+F('crnc','RNC','text',S.co.rnc)+Object.keys(S.seq).map(k=>F('s'+k,'Próximo '+k,'number',S.seq[k])).join('')+B('co','Guardar ajustes','','p')))+card('Respaldo',`<p>Los datos viven en la laptop (carpeta datos). El servidor guarda una copia diaria en datos/respaldos. Copia esa carpeta a otro disco.</p>${keep(B('backup','Copiar respaldo')+B('restore','Restaurar el texto pegado'))}<textarea id="bk" rows="6" aria-label="Respaldo" placeholder="Pega aquí un respaldo para restaurarlo"></textarea>`)+card('Empezar con mi empresa',`<p>Borra todos los datos de la empresa seleccionada.</p>${B('wipe',confirmKey==='wipe'?'Confirmar: borrar todo':'Borrar todos los datos')}`);
+const baseSettings=V.Ajustes;
+V.Ajustes=()=>baseSettings()+(me.role==='admin'?card('Cierre de período',`<p>Después de cerrar, no se pueden registrar ni anular documentos con fecha hasta el día indicado. No se puede reabrir. ${S.lockTo?'Cerrado hasta '+E(S.lockTo)+'.':'Ningún período cerrado.'}</p>`+keep(F('lockd','Cerrar hasta (inclusive)','date',S.lockTo||'')+B('lock','Cerrar período')))+card('Nueva empresa',keep(F('newco','Nombre')+B('company','Crear empresa')))+card('Nuevo usuario para esta empresa',keep(F('uname','Usuario')+F('upass','Contraseña (mínimo 10)','password')+Sel('urole','Rol',[['operador','Operador'],['consulta','Solo consulta'],['admin','Administrador (todas las empresas)']])+B('user','Crear usuario'))):'');
+function creditCard(d){if(d.kind!=='sale'||d.void||bal(d)<=0)return'';const dn=d.lines.map(()=>0);for(const c of S.docs)if(c.kind==='credit'&&c.ref===d.id)c.lines.forEach(l=>dn[l.i]+=l.qty);
+ const ls=d.lines.map((l,i)=>[i,l,l.qty-dn[i]]).filter(x=>x[2]>0);if(!ls.length)return'';
+ return card('Nota de crédito','<p class="mut">Escribe cuánto se devuelve de cada línea. Solo se puede acreditar hasta el balance pendiente.</p>'+keep(ls.map(([i,l,r])=>F('cq'+i,E(l.name)+' (disponible '+r+')','number',0)).join('')+F('cdate','Fecha','date',today())+Sel('crs','Devuelve a inventario',[['','No'],['1','Sí']]))+B('credit','Emitir nota de crédito',d.id,'p'))}
+function detail(d){return detail0(d)+creditCard(d)}
+function detail0(d){const t=totals(d.lines);return card(`${d.kind==='sale'?'Factura':d.kind==='purchase'?'Compra':d.kind==='credit'?'Nota de crédito':'Gasto'} ${E(d.ncf)}`,`<p>${E(S.co.name)} · RNC ${E(S.co.rnc)}<br>${E(cn(d.contact))} · ${E(d.date)}${d.void?' · <b class="bad">ANULADA</b>':''}</p>`+table(['Detalle','>Cant.','>Precio','>Importe'],d.lines.map(l=>[E(l.name),l.qty,M(l.price),M(l.amt??Math.round(l.qty*l.price))]))+`<p>Subtotal ${M(t.base)}<br>ITBIS ${M(t.tax)}<br><b>Total ${M(t.total)}</b><br>Balance ${M(bal(d))}</p>`+(d.type&&d.type[0]==='E'?'<p class="bad">Documento sin validez fiscal electrónica: no está firmado ni enviado a la DGII.</p>':'')+(d.kind!=='credit'&&bal(d)>0?keep(F('pamt','Monto','number',bal(d)/100)+Sel('pacct','Cuenta',[['1101','Caja'],['1102','Banco']])+F('pdate','Fecha','date',today())+B('pay',d.kind==='sale'?'Registrar cobro':'Registrar pago',d.id,'p')):'')+keep(B('back','Volver')+(d.type&&d.type[0]==='E'?B('ecf','Datos e-CF (JSON)',d.id):'')+(d.kind==='sale'&&!d.void&&!d.pays.length?B('void',confirmKey==='v'+d.id?'Confirmar anulación':'Anular factura',d.id):'')+B('print','Imprimir')))}
+function render(){const old={};for(const e of $('main').querySelectorAll('input:not([id^=l]),select:not([id^=l])'))old[e.id]=e.value;
+ $('nav').innerHTML=Object.keys(V).map(k=>`<button data-a="nav" data-id="${k}" ${k===view?'aria-current="page"':''}>${k}</button>`).join('');
+ const d=sub&&S.docs.find(d=>d.id===sub);
+ $('main').innerHTML=`<header class="row sp"><h1>${view}</h1><div class="row"><select id="coSel" aria-label="Empresa" style="width:auto">${opts(companies.map(c=>[c.id,c.name]),cid)}</select>${B('logout','Salir')}</div></header>`+(S.demo?card('','Estás viendo datos de ejemplo. Para usar los tuyos, ve a Ajustes y borra todos los datos.'):'')+(d?detail(d):V[view]());return old}
+function redraw(){const old=render();for(const[k,v]of Object.entries(old))if($(k))$(k).value=v}
+let tm;function say(t){$('msg').textContent=t;$('msg').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('msg').hidden=true,5000)}
+const done=async t=>{try{const r=await api('PUT','/api/datos?c='+cid,{rev,state:S});rev=r.rev;draft=[];items=[];render();say(r.aviso||t)}catch(e){if(e.status===401)return gate();try{await load();render()}catch(x){$('main').innerHTML='<p>No se pudo confirmar el estado. Recarga la página.</p>'}say('No se confirmó el guardado. '+e.message)}};
+function copy(text,box){box.value=text;const fail=()=>{box.select();say('Selecciona el texto y cópialo.')};try{navigator.clipboard.writeText(text).then(()=>say('Copiado'),fail)}catch(e){fail()}}
+const docInput=()=>({contact:num('contact'),date:val('date'),wh:$('wh')?num('wh'):0,cash:val('cash'),lines:draft});
+const A={
+item:()=>{const p=S.products.find(p=>p.id===num('lpid'));need(p,'Selecciona un producto.');need(val('lduty')!=='','Indica el arancel, aunque sea 0.');const i={pid:p.id,desc:p.name,qty:num('lqty'),fob:C($('lfob').value),duty:num('lduty'),isc:num('lisc'),itbis:num('litbis')};need(i.qty>0&&i.fob>0&&i.duty>=0&&i.isc>=0&&i.itbis>=0,'Revisa cantidad, FOB y tasas.');items.push(i);redraw()},
+rmi:k=>{items.splice(+k,1);redraw()},
+liq:()=>{const l=addLiq(S,{date:val('date'),contact:num('contact'),ref:val('ref'),rate:num('rate'),freight:C($('freight').value),insurance:C($('insurance').value),local:C($('gastos').value),items});return done('Guardado '+l.exp)},
+recv:id=>{if(confirmKey!=='r'+id){confirmKey='r'+id;return redraw()}confirmKey='';receiveLiq(S,+id,val('rd'+id),num('wh'+id));return done('Mercancía recibida y contabilizada')},
+xcsv:id=>{const q=S.liqs.find(l=>l.id===+id),R=liquidate(q),c=x=>{x=String(x);if(/^[=+\-@\t\r]/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};download(q.exp+'.csv',[liqCols.map(x=>x.replace('>','')),...R.map(r=>[r.desc,r.qty,...['cif','dutyAmt','iscAmt','itbisAmt','local','cost','unit'].map(k=>r[k]/100)])].map(r=>r.map(c).join(',')).join('\r\n'),'text/csv')},
+xdoc:id=>{const q=S.liqs.find(l=>l.id===+id),R=liquidate(q);download(q.exp+'.doc',`<html><meta charset="utf-8"><h2>${E(S.co.name)}</h2><p>Liquidación ${E(q.exp)} · ${E(q.date)} · Ref. ${E(q.ref)} · Tasa ${E(q.rate)}</p><table border="1" cellpadding="4">${[liqCols.map(x=>x.replace('>','')),...liqRows(R),liqFoot(R)].map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</table></html>`,'application/msword')},
+company:async()=>{need(val('newco'),'Escribe el nombre.');const st=blank();st.co.name=val('newco');const r=await api('POST','/api/empresas',{name:val('newco'),state:st});cid=r.id;await start()},
+user:async()=>{await api('POST','/api/usuarios',{name:val('uname'),password:$('upass').value,role:val('urole'),company:cid});render();say('Usuario creado con acceso a esta empresa')},
+logout:async()=>{await api('POST','/api/salir',{});location.reload()},
+setup:async()=>{need($('pw').value===$('pw2').value,'Las contraseñas no coinciden.');await api('POST','/api/instalar',{name:val('un'),password:$('pw').value});await api('POST','/api/entrar',{name:val('un'),password:$('pw').value});await start()},
+login:async()=>{await api('POST','/api/entrar',{name:val('un'),password:$('pw').value});await start()},
+jline:()=>{need(val('ja'),'Selecciona la cuenta.');const d=C($('jdb').value),c=C($('jcr').value);need(d>=0&&c>=0&&(d>0)!==(c>0),'Escribe solo débito o solo crédito, mayor que cero.');mj.push([val('ja'),d,c]);redraw()},
+jrm:i=>{mj.splice(+i,1);redraw()},
+jpost:()=>{manualEntry(S,{date:val('jd'),memo:val('jm'),ls:mj});mj=[];return done('Asiento registrado')},
+acc:()=>{addAccount(S,val('acode'),val('aname'));return done('Cuenta creada')},
+lock:()=>{need(me.role==='admin','Solo el administrador.');setLock(S,val('lockd'));return done('Período cerrado')},
+credit:id=>{const d=S.docs.find(x=>x.id===+id),ls=[];d.lines.forEach((l,i)=>{const e=$('cq'+i),q=e?Number(e.value):0;if(q>0)ls.push({i,qty:q})});creditNote(S,{inv:+id,date:val('cdate'),lines:ls,restock:val('crs')==='1'});return done('Nota de crédito emitida')},
+ecf:id=>{const d=S.docs.find(x=>x.id===+id),c=S.contacts.find(c=>c.id===d.contact)||{};const t=totals(d.lines);const data={aviso:'Datos de apoyo. No es un e-CF firmado ni enviado a la DGII.',tipoECF:d.type.slice(1),eNCF:d.ncf,referencia:d.refNcf||null,fechaEmision:d.date,emisor:{rnc:S.co.rnc,razonSocial:S.co.name},comprador:{rnc:c.rnc||'',razonSocial:c.name||''},items:d.lines.map(l=>({descripcion:l.name,cantidad:l.qty,precioUnitario:l.price/100,tasaITBIS:l.tax,montoSinITBIS:Math.round(l.qty*l.price)/100,itbis:Math.round(Math.round(l.qty*l.price)*l.tax/100)/100})),totales:{montoSinITBIS:t.base/100,itbis:t.tax/100,total:t.total/100}};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=d.ncf+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)},
+nav:id=>{mj=[];items=[];view=id;sub=null;draft=[];confirmKey='';render()},
+open:id=>{sub=+id;render();scrollTo(0,0)},back:()=>{sub=null;render()},print:()=>print(),
+line:mode=>{const pid=$('lpid')?num('lpid'):0,p=S.products.find(p=>p.id===pid),name=p?p.name:val('lname');need(name,'Completa el producto o concepto.');const l={pid,name,qty:num('lqty'),price:C($('lprice').value),tax:num('ltax')};need(l.qty>0&&$('lprice').value!==''&&l.price>=0,'Revisa cantidad y precio.');draft.push(l);redraw()},
+rm:i=>{draft.splice(+i,1);redraw()},
+sell:()=>{const d=sell(S,{...docInput(),type:val('type')});S.quotes=S.quotes.filter(q=>q.id!==S.fromQuote);delete S.fromQuote;return done('Factura '+d.ncf+' emitida')},
+quote:()=>{const o=docInput();checkLines(o.lines);need(o.contact,'Selecciona un cliente.');S.quotes.push({id:S.n++,date:o.date,contact:o.contact,lines:o.lines});return done('Cotización guardada')},
+conv:id=>{const q=S.quotes.find(q=>q.id===+id);draft=q.lines.map(l=>({...l}));S.fromQuote=q.id;render();$('contact').value=q.contact;say('Revisa los datos y pulsa Emitir factura')},
+buy:x=>{buy(S,{...docInput(),ncf:val('ncf'),expense:!!x});return done(x?'Gasto guardado':'Compra guardada')},
+pay:id=>{pay(S,+id,C($('pamt').value),val('pacct'),val('pdate'));return done('Movimiento registrado')},
+void:id=>{if(confirmKey!=='v'+id){confirmKey='v'+id;return render()}voidSale(S,+id,today());confirmKey='';return done('Factura anulada')},
+prod:()=>{addProduct(S,{name:val('name'),sku:val('sku'),service:!!val('svc'),price:C($('price').value),cost:C($('cost').value),tax:num('tax'),qty:num('qty'),wh:num('wh'),date:today()});return done('Producto guardado')},
+move:()=>{transfer(S,num('tpid'),num('ta'),num('tb'),num('tq'));return done('Transferencia realizada')},
+contact:()=>{need(val('name'),'Escribe el nombre.');S.contacts.push({id:S.n++,name:val('name'),rnc:val('rnc'),phone:val('phone'),kind:val('kind')});return done('Contacto guardado')},
+period:()=>{need(val('from')&&val('from')<=val('to'),'Revisa las fechas.');period={from:val('from'),to:val('to')};render()},
+csv:k=>copy(csv(itbis()[k]),$('out')),
+co:()=>{const q={};for(const k in S.seq){const n=num('s'+k);need(Number.isInteger(n)&&n>0,'La numeración debe ser un entero positivo.');const used=S.docs.filter(d=>d.type===k).map(d=>+d.ncf.slice(3));need(used.every(u=>n>u),'El próximo '+k+' repetiría un número ya emitido.');q[k]=n}S.seq=q;S.co={name:val('co'),rnc:val('crnc')};return done('Ajustes guardados')},
+backup:()=>copy(JSON.stringify(S),$('bk')),
+restore:()=>{need(me.role!=='consulta','Tu usuario es solo de consulta.');let x;try{x=JSON.parse(val('bk'))}catch(e){throw new Error('El texto no es un respaldo válido.')}need(x&&x.v===1&&['contacts','products','docs','quotes','moves','wh'].every(k=>Array.isArray(x[k]))&&x.co&&x.seq,'El texto no es un respaldo de este sistema.');const prev=S;S=x;try{render();journal(S);(S.liqs||[]).forEach(liquidate)}catch(e){S=prev;render();throw new Error('El respaldo está dañado.')}return done('Respaldo restaurado')},
+wipe:()=>{if(confirmKey!=='wipe'){confirmKey='wipe';return render()}S=blank();confirmKey='';return done('Datos borrados')}};
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b||busy)return;busy=true;try{await A[b.dataset.a](b.dataset.id)}catch(x){if(x.status===401&&b.dataset.a!=='login')gate();say(x.message)}finally{busy=false}});
+document.addEventListener('change',async e=>{if(e.target.id==='coSel'){if(busy)return;busy=true;const old=cid;cid=+e.target.value;try{await load();draft=[];items=[];sub=null;S.fromQuote=undefined;render()}catch(x){cid=old;render();say(x.message)}finally{busy=false}return}
+if(e.target.id==='lpid'){const p=S.products.find(p=>p.id===+e.target.value);if(p&&$('lprice')){$('lprice').value=(view==='Ventas'?p.price:p.cost)/100;$('ltax').value=p.tax}}});
+function gate(setup){$('nav').innerHTML='';$('main').innerHTML=card(setup?'Crear el administrador':'Iniciar sesión',keep(F('un','Usuario')+F('pw','Contraseña','password')+(setup?F('pw2','Repite la contraseña','password'):'')+B(setup?'setup':'login',setup?'Crear y entrar':'Entrar','','p')))}
+async function start(){try{const r=await api('GET','/api/estado');if(r.setup)return gate(true);me=r.user;companies=r.companies;
+ if(!companies.length){if(me.role!=='admin'){$('main').innerHTML=card('','No tienes empresas asignadas.');return}const st=blank();await api('POST','/api/empresas',{name:'Mi empresa',state:st});return start()}
+ if(!companies.some(c=>c.id===cid))cid=companies[0].id;await load();view='Panel';draft=[];items=[];sub=null;render()}catch(e){if(e.status===401)gate();else say(e.message)}}
+start();
+</script>

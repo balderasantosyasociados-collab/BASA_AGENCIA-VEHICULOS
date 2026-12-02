@@ -1,0 +1,46 @@
+BASA DEALER FULL PRO - versión local (para piloto)
+
+INSTALAR
+1. Instala Python 3 desde python.org (en Windows marca "Add python.exe to PATH").
+2. Descomprime esta carpeta en un lugar fijo.
+3. Windows: doble clic en iniciar-windows.bat. Mac: abre Terminal en la carpeta y ejecuta: sh iniciar-mac.command
+4. En la laptop abre http://localhost:8000 y crea el administrador.
+   Hazlo apenas inicies el sistema.
+
+CELULAR
+- Laptop y celular en la misma Wi-Fi privada. Abre en el celular la dirección que muestra la ventana.
+- Si Windows pregunta por el firewall, permite solo "Redes privadas".
+- La conexión NO va cifrada: contraseñas y datos viajan visibles para quien intercepte la red.
+  No uses Wi-Fi pública ni abras el puerto a Internet.
+- La laptop debe estar encendida y sin suspenderse. No funciona sin conexión a ella.
+- Para usar solo la laptop: python servidor.py
+
+RESPALDOS
+- Los datos están en datos/basa.db. Hay una copia por día en datos/respaldos
+  (la del día se actualiza con cada cambio).
+- Esas copias están en el mismo disco: cópialas a un USB u otro disco con frecuencia.
+- Restaurar: detén el servidor, guarda aparte datos/basa.db, copia el respaldo elegido
+  a datos/basa.db y vuelve a iniciar.
+- Para actualizar el programa, conserva siempre la carpeta datos.
+
+NOVEDADES (versión 2)
+- Notas de crédito (B04 / E34) desde el detalle de cada factura, con devolución opcional a inventario.
+- Asientos manuales, cuentas nuevas, antigüedad de saldos y cierre de período (no se puede reabrir).
+- Datos e-CF (JSON) en facturas E31/E32/E34, para entregar a un proveedor autorizado. NO es un e-CF.
+- Las cuentas por cobrar, por pagar e inventario solo cambian con documentos, no con asientos manuales.
+- Las notas de crédito solo cubren el balance pendiente. Si la factura ya se cobró, falta registrar la devolución del dinero.
+
+LÍMITES CONOCIDOS
+- Roles: "consulta" no puede guardar cambios. El control de empresa lo aplica el servidor.
+  Las reglas de negocio se validan en el navegador, así que un "operador" con conocimientos
+  técnicos podría alterar datos de su empresa. Usa solo usuarios de confianza.
+- No hay cambio ni recuperación de contraseña, ni edición o baja de usuarios. Guarda la clave.
+- No emite e-CF: no firma ni envía a la DGII (requiere certificado digital y certificación). No genera formatos oficiales 606/607.
+- El cierre de período y los roles se aplican en el navegador; un usuario técnico podría saltarlos. Usa solo personas de confianza.
+- Sin punto de venta, conciliación bancaria, presupuestos, activos fijos, nómina ni multimoneda.
+- Importaciones: carga manual (sin lectura OCR). Tasas introducidas por el usuario; sin CO2
+  ni otros cargos específicos. Prorratea flete y seguro por FOB, y gastos locales por CIF.
+  El ITBIS se registra aparte como adelantado. Al recibir, el total (mercancía, flete,
+  impuestos y gastos) queda en UNA sola cuenta por pagar a nombre del suplidor seleccionado;
+  no separa Aduanas, naviera ni agente, ni maneja diferencia cambiaria.
+  Una recepción no se puede anular desde el sistema.
